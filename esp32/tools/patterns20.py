@@ -306,11 +306,12 @@ def pm5644(std):
     import pm5644 as pm
     u = pm.UNITS[std.name]
     Yf, Uf, Vf = pm.fields(std.name)                         # (2 fields, records, 720)
-    # row 2k: field 1 record k, row 2k + 1: field 2 record k (the interleave that gives smooth
-    # edges; checked with the 2nd vertical difference). NTSC: 243 records per field, our 240
-    # rows show records 1..240.
-    o = 0 if std.name == 'PAL' else 1
-    recs = [(r % 2, r // 2 + o) for r in range(std.rows)]
+    # pm.fields: each field's lines top to bottom (PAL from 23 / 336, NTSC from 21 / 283).
+    # PAL: row 2k = line 23 + k, row 2k + 1 = line 336 + k. NTSC (our 480 rows = lines 22..261 /
+    # 285..524): row 2k = line 22 + k (field 1 index k + 1), row 2k + 1 = line 285 + k (field 2
+    # index k + 2).
+    o = (0, 0) if std.name == 'PAL' else (1, 2)
+    recs = [(r % 2, r // 2 + o[r % 2]) for r in range(std.rows)]
     rows = lambda a: np.array([a[f, i] for f, i in recs])
     c = Canvas(std)
     t0 = u['t0'] / pm.FS_SRC

@@ -17,6 +17,16 @@ How the data is stored (both units):
     "centre" row, and a right band from the same edge row. The control EPROM holds, per field,
     one record (ctrl, edge, v) per active line: centre row = 2 v + (ctrl bit 0), edge row =
     2 edge + (ctrl bit 1).
+  - Line order (2026-12-05): from the control EPROMs' own 8051 code. Per field a
+    timer counts lines from the field interrupt and writes, line by line, a constant, the two
+    table header records (one of them flagged for the hardware) and then the rest of the table
+    as a stream. fields() returns each field's picture lines top to bottom in that order:
+    PAL field 1 (lines 23..310): black, rec 0, rec 2..287; field 2 (336..623): rec 1, rec 2..287,
+    black. NTSC field 1 (lines 21..263): rec 1, rec 2..242, black; field 2 (283..525): black,
+    rec 0, rec 2..242. The flagged records fall just outside the picture and the black
+    constants exactly on the half lines. Field interleave checked by smoothness. PAL is then
+    centred (cross rows 287-288 of 576); NTSC sits half a line low (as the original).
+    Not compared with a real PM5644 output (?).
   - On the 720-sample BT.601 line (sample 0 = 132 (PAL) / 122 (NTSC) samples after 0H at
     13.5 MHz): blank, edge cols, centre cols, edge cols, blank. PAL: 10 + 110 (edge 146..255)
     + 480 (centre 0..479) + 112 (edge 256..367) + 8; NTSC: 4 + 120 (136..255) + 512 + 80
@@ -39,7 +49,7 @@ UNITS = {
     'PAL': dict(dir='PM5644G00', rows=512, nrec=288, black=181, white=41, vsign=1,
                 y=('56191_CSUM_9A6A', '56201_CSUM_4E67', '56211_CSUM_3172', '56221_CSUM_7F95'),
                 u=('56261_CSUM_2DA9', '56271_CSUM_2E0F'), v=('56241_CSUM_F0DF', '56251_CSUM_F397'),
-                ctrl='59371_CSUM_A100', tables=(0x718C, 0x6E26),
+                ctrl='59371_CSUM_A100', tables=(0x6E26, 0x718C),
                 t0=132, pad_l=10, edge_l=(146, 256), centre=480, edge_r=(256, 368), pad_r=8),
     'NTSC': dict(dir='PM5644M00', rows=410, nrec=243, black=170, white=38, vsign=-1,
                  y=('56741_CSUM_0D4A', '56751_CSUM_F7B6', '56761_CSUM_03DF', '56771_CSUM_1A71'),
@@ -82,8 +92,20 @@ def _rom(u, part, n):
     return np.frombuffer(open(path, 'rb').read()[:n], np.uint8)
 
 
+def _field_lines(std_name, ctrl, tables):
+    """Per field the records of its picture lines, top to bottom (see the module docstring)."""
+    r = lambda t, k: tuple(int(x) for x in ctrl[t + 3 * k:t + 3 * k + 3])
+    a, b = tables
+    if std_name == 'PAL':
+        return ([(0x43, 0xFD, 0x02), r(a, 0)] + [r(a, k) for k in range(2, 288)],
+                [r(b, 1)] + [r(b, k) for k in range(2, 288)] + [(0x42, 0x00, 0x03)])
+    return ([r(a, 1)] + [r(a, k) for k in range(2, 243)] + [(0x42, 0x00, 0x03)],
+            [(0x41, 0x05, 0x02), r(b, 0)] + [r(b, k) for k in range(2, 243)])
+
+
 def fields(std_name):
-    """The two fields as BT.601 lines: (Y, U, V), each (2, nrec, 720) in units of the white
+    """The two fields as BT.601 lines, top to bottom (PAL from line 23 / 336, NTSC from 21 / 283):
+    (Y, U, V), each (2, nrec, 720) in units of the white
     level (Y 0 = black .. 1 = white; U = 0.493 (B - Y), V = 0.877 (R - Y)). Chroma repeated per
     luma sample pair."""
     u = UNITS[std_name]
@@ -97,9 +119,9 @@ def fields(std_name):
     U = np.repeat((128 - U) / sc, 2, axis=1)                 # to luma sample positions
     V = np.repeat(u['vsign'] * (128 - V) / sc, 2, axis=1)
     out = np.zeros((3, 2, u['nrec'], 720))
-    for f, base in enumerate(u['tables']):
-        for i in range(u['nrec']):
-            c, e, v = (int(x) for x in ctrl[base + 6 + 3 * i:base + 9 + 3 * i])
+    for f, recs in enumerate(_field_lines(std_name, ctrl, u['tables'])):
+        assert len(recs) == u['nrec']
+        for i, (c, e, v) in enumerate(recs):
             cr, er = 2 * v + (c & 1), 2 * e + ((c >> 1) & 1)
             for k, a in enumerate((Y, U, V)):
                 blank = 0.0

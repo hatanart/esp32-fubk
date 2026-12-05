@@ -146,8 +146,20 @@ Default build = 20 MHz standard PAL (`FUBK_20MHZ=1`, the others off):
   170 / 38), per field one record (ctrl, edge, v) per line in the control EPROM: centre row
   2 v + ctrl bit 0, edge row 2 edge + ctrl bit 1; a line is edge band, centre, edge band on the
   720-sample BT.601 grid. `patterns20.pm5644()` resamples it to 20 MHz as FuBK (6.2 MHz sinc,
-  1.3 MHz chroma). Rows 2k / 2k + 1 = record k of field 1 / 2 (the interleave with smooth
-  edges); NTSC shows records 1..240 of 243 per field.
+  1.3 MHz chroma).
+- Line order (since 2026-12-05): taken from the PM5644's own control program. The control EPROMs
+  are 8051 code: per field a timer counts lines from the field interrupt and writes one record
+  per line to the pattern hardware: a black constant, the table's two header records (one
+  flagged for the hardware), then the rest of the table. `pm5644.fields()` returns each field's
+  lines top to bottom in that order. With the field interleave that gives smooth edges, the
+  flagged records fall just outside the picture and the black constants exactly on the half
+  lines (PAL 23 / 623, NTSC 283 / 263).
+  - PAL: row 2k = line 23 + k, row 2k + 1 = line 336 + k. The card is centred: grid rows
+    14..561 of 576, centre cross rows 287-288. Up to v1.6 it sat 3 rows (1.5 lines) higher.
+  - NTSC (our 480 rows = lines 22..261 / 285..524): grid rows 19..462, centre cross rows
+    240-241, half a line below the frame centre as on the original. Up to v1.6 it sat 2 rows
+    higher.
+  - Not yet compared with a real PM5644's output.
 - Each standard has its own order (`patterns20.ORDER`): PAL FuBK, PM5644, extras; NTSC PM5644,
   SMPTE, extras. In C `F20_PATTERNS(MAIN)` lists them with the built-in card (main tables,
   always in RAM) at `FUBK20_PAL_MAIN` / `FUBK20_NTSC_MAIN`. NTSC copies PM5644 to RAM at start.
