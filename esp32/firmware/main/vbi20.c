@@ -33,7 +33,7 @@ static VBI_HOT void ttx_render(uint32_t fld, uint8_t *out)     // fld: this fiel
     uint32_t n = fld % TTX_PACKETS;
     memcpy(pk, ttx_page[n], 45);
     pk[45] = pk[46] = 0;
-    if (n == 0) {                        // header: clock hh:mm:ss since power-on
+    if (n == 0 || n == TTX_PACKETS - 1) {  // P100 / P1FF header: clock hh:mm:ss since power-on
         uint32_t s = fld / 50, h = (s / 3600) % 24, m = (s / 60) % 60;
         s %= 60;
         uint8_t *c = pk + TTX_CLOCK_OFS;

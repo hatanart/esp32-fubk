@@ -250,7 +250,9 @@ The vertical blanking carries data, with every pattern:
 - **PAL: teletext page 100.** Press TEXT on the TV. The page is an engineering test page
   (colour bars, the full character set, double height, flash and conceal, a Fastext row). The
   header reads `ESP32 FuBK P100` with a clock that counts up from power-on. One packet goes out
-  per field (lines 20 and 333), so the 25-row page repeats twice a second.
+  per field (lines 20 and 333), so the page repeats about twice a second. After each page comes a
+  filler header for page 1FF, which tells TVs that P100 is complete (without it, some TVs freeze
+  on a single page).
 - **NTSC: closed captions CC1.** Turn on captions (CC1) on the TV. `NTSC TEST hh:mm:ss` appears
   on the bottom caption row and changes every second, the time counted from power-on. Line 21,
   field 1, pop-on captions.

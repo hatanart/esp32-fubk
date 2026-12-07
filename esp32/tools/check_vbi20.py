@@ -118,23 +118,24 @@ def check_ttx(on, first):
             if None in mag_row:
                 fail(f'frame {frame} line {line}: Hamming error in the address')
             mag, row = mag_row[0] & 7, mag_row[0] >> 3 | mag_row[1] << 1
-            n = ((frame % 25) * 2 + field) % 25
+            n = (2 * frame + field) % len(expect)
             exp = list(expect[n])
             if row == 0:
                 s = frame // 25
                 clk = '%02d:%02d:%02d' % (s // 3600 % 24, s // 60 % 60, s % 60)
                 exp[mv.TTX_CLOCK_OFS:mv.TTX_CLOCK_OFS + 8] = [mv.par(ord(c)) for c in clk]
-                if [hamming84(x) for x in by[5:13]] != [0] * 8:
+                pg = [0, 0] if n == 0 else [15, 15]
+                if [hamming84(x) for x in by[5:13]] != pg + [0] * 6:
                     fail('header: page / control bytes wrong')
             if by != exp:
                 fail(f'frame {frame} line {line}: packet {n} bytes differ')
             if not all(odd(x) for x in by[5 if row else 13:]):
                 fail(f'frame {frame} line {line}: parity error')
-            if mag != 1 or row != n:
+            if mag != 1 or row != (0 if n == len(expect) - 1 else n):
                 fail(f'frame {frame} line {line}: address {mag}/{row}, expected 1/{n}')
             text = ''.join(chr(x & 0x7F) if 32 <= (x & 0x7F) < 127 else ' ' for x in by[5 if row else 13:])
             if row == 0:
-                print(f'  frame {frame:6d} line {line}: header "{text.strip()}"')
+                print(f'  frame {frame:6d} line {line}: header P1{"00" if n == 0 else "FF"} "{text.strip()}"')
             rows[row] = text
             widths.append(width)
             margins.append(margin)
@@ -251,9 +252,9 @@ def check_ttx_288p(on, first):
         if r is None:
             fail(f'field {f}: no framing code on line 20')
         by = r[0]
-        n = f % 25
+        n = f % len(expect)
         exp = list(expect[n])
-        if n == 0:
+        if n in (0, len(expect) - 1):
             s = f // 50
             clk = '%02d:%02d:%02d' % (s // 3600 % 24, s // 60 % 60, s % 60)
             exp[mv.TTX_CLOCK_OFS:mv.TTX_CLOCK_OFS + 8] = [mv.par(ord(c)) for c in clk]

@@ -244,7 +244,10 @@ Default build = 20 MHz standard PAL (`FUBK_20MHZ=1`, the others off):
   `st->vbi_on` is set (the firmware sets it; `fubk20_init` leaves it off, so the exact model
   tests are unchanged). A data line is drawn into the state's `vbi_buf` and copied into the DMA
   buffer with `copy_tmpl`, which handles both buffer layouts.
-- **What:** packet n = (2 · frame + field) mod 25, header clock = frame / 25 s. Captions: second
+- **What:** packet n = (2 · frame + field) mod 26: the P100 header, rows 1–24, then a filler
+  header for page 1FF that closes P100 (some decoders take a page as complete only when another
+  page's header arrives, and freeze on one repeated page). Both headers carry the same text and
+  the clock = frame / 25 s. Captions: second
   = frame · 1001 / 30000; in each second, frames 0–16 send RCL, ENM, PAC row 15, 9 text pairs,
   EOC (control codes twice), then null pairs. Everything comes from the frame counter, which
   both render states keep, so they need no shared data.
