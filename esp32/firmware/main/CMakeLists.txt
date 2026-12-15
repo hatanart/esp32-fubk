@@ -84,6 +84,21 @@ set(FUBK_TTX_LINE 0 CACHE STRING "test: teletext line (0 = normal 20 / 333)")
 if(FUBK_TTX_LINE)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE FUBK_TTX_LINE=${FUBK_TTX_LINE})
 endif()
+# Experimental: Macrovision-type copy protection test signal (vbi20.h): pseudo-sync + AGC pulses
+# in the vertical blanking, NTSC also colorstripe. 1 = AGC pulses at full level, 2 = AGC level
+# cycling (16 s).   idf.py -DFUBK_MACROVISION=1 build   (remembered; =0 = off)
+set(FUBK_MACROVISION 0 CACHE STRING "test: Macrovision-type pulses (0 = off, 1 = static, 2 = cycling)")
+if(FUBK_MACROVISION)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE FUBK_MACROVISION=${FUBK_MACROVISION})
+endif()
+# Experimental: SSAVI-style scrambling demo (vbi20.h): picture lines with sync raised to blanking
+# and / or video inverted, an inversion flag on PAL line 22 / 335, NTSC line 20 / 283. No key data.
+# 1 = the mode changes every 64 fields, 2 = always fully scrambled.
+#   idf.py -DFUBK_SSAVI=1 build   (remembered; =0 = off)
+set(FUBK_SSAVI 0 CACHE STRING "test: SSAVI-style scrambling (0 = off, 1 = changing, 2 = always)")
+if(FUBK_SSAVI)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE FUBK_SSAVI=${FUBK_SSAVI})
+endif()
 # Old clock (up to v1.4): I2S from the integer APLL (80 MHz) instead of PLL_D2 (160 MHz, the CPU's
 # PLL). The APLL's phase against the bus is random at each start; some cold starts gave snow.
 #   idf.py -DFUBK_CLK_APLL=1 build   (remembered; =0 switches back)

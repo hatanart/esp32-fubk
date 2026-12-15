@@ -383,6 +383,71 @@ static FUBK_HOT __attribute__((noinline)) void text_overlay(const fubk20_std_t *
     }
 }
 
+#ifdef FUBK_SSAVI
+#ifdef FUBK_I2S16
+#define GET(i) (buf[(i) ^ FUBK_SWAP] >> 8)
+#else
+#define GET(i) (buf[i])
+#endif
+// samples [n, n1) -> k2 - sample
+static FUBK_HOT void ssavi_invert(fubk_sample_t *buf, uint32_t off, uint32_t n, uint32_t n1, uint32_t k2)
+{
+#ifdef FUBK_I2S16
+    // two samples per 32-bit word: k2 - v in each half (v <= k2, so no borrow between them)
+    if ((off + n) & 1) {
+        buf[(off + n) ^ FUBK_SWAP] = (uint16_t)((k2 << 8) - buf[(off + n) ^ FUBK_SWAP]);
+        n++;
+    }
+    const uint32_t K = k2 << 8 | k2 << 24;
+    pair_t *p = (pair_t *)(buf + off + n);
+    for (; n + 7 < n1; n += 8, p += 4) {         // 8 samples per step: loads first, then stores
+        uint32_t w0 = p[0], w1 = p[1], w2 = p[2], w3 = p[3];
+        p[0] = K - w0;
+        p[1] = K - w1;
+        p[2] = K - w2;
+        p[3] = K - w3;
+    }
+    for (; n + 1 < n1; n += 2, p++)
+        *p = K - *p;
+    if (n < n1)
+        buf[(off + n) ^ FUBK_SWAP] = (uint16_t)((k2 << 8) - buf[(off + n) ^ FUBK_SWAP]);
+#else
+    for (; n < n1; n++)
+        buf[off + n] = (uint8_t)(k2 - buf[off + n]);
+#endif
+}
+
+// SSAVI-style demo (vbi20.h) on a picture line, after it is drawn: sync raised to blanking (the
+// template's sync dip taken out of the samples, so the burst stays), active video inverted.
+static FUBK_HOT void ssavi_line(const fubk20_state_t *st, fubk_sample_t *buf, uint32_t off,
+                                const uint8_t *t)
+{
+    const fubk20_std_t *s = st->s;
+    uint32_t f = st->fields + (s->lines > 400 && st->line > s->lines / 2u + 1u);
+    uint32_t m = vbi20_ssavi_mode(f, FUBK_SSAVI);
+    if (m & 2) {
+        for (uint32_t n = 0; n < (uint32_t)(s->bw0 + s->bwn); n++)
+            if (t[n] < BLANK)
+                PUT(off + n, GET(off + n) + BLANK - t[n]);
+    }
+    // PAL PM5644: no inversion (with it, core 0 runs late: measured 2026-12-14)
+    if ((m & 1) && strcmp(s->name, "PAL PM5644") != 0) {
+        const uint32_t k2 = vbi20_ssavi_k2(s->vbi), mid = s->spl / 2 + 16 + 8;   // 0H + half a line + 0.4 us
+        uint32_t n1 = s->a0 + B * s->nb;
+        if (t[mid] < BLANK) {
+            n1 = mid - 16;                   // half line (PAL 623): equalising pulse from mid-line
+        } else if (GET(off + mid) < 20 && GET(off + mid + 2) < 20 && GET(off + mid + 20) < 20) {
+            // a sync-level pulse in the picture data (PM5644 PAL line 336; chroma can't be low
+            // at all three samples): leave it as it is
+            ssavi_invert(buf, off, s->a0, mid - 16, k2);
+            ssavi_invert(buf, off, mid + 48, n1, k2);
+            return;
+        }
+        ssavi_invert(buf, off, s->a0, n1, k2);
+    }
+}
+#endif
+
 FUBK_HOT void fubk20_line(fubk20_state_t *st, fubk_sample_t *buf, uint32_t off)
 {
     const fubk20_std_t *s = st->s;
@@ -420,9 +485,14 @@ FUBK_HOT void fubk20_line(fubk20_state_t *st, fubk_sample_t *buf, uint32_t off)
             r = (r + fubk20_burst_ofs) % n;
 #endif
         const int16_t *S = Sb + bw0 + r, *C = Cb + bw0 + r;
+#ifdef FUBK_MACROVISION
+        const int neg = st->vbi_on && vbi20_mv_stripe(s->vbi, l);   // NTSC colorstripe line
+#else
+        const int neg = 0;
+#endif
         for (uint32_t j = 0; j < bwn; j++) {
             int32_t c = (bu[j] * S[j] + bv[j] * C[j] + (1 << (CAR_Q + BURST_Q - 1))) >> (CAR_Q + BURST_Q);
-            PUT(off + bw0 + j, t[bw0 + j] + c);
+            PUT(off + bw0 + j, t[bw0 + j] + (neg ? -c : c));
         }
         copy_tmpl(buf, off, t, bw0 + bwn, a0);
     } else {
@@ -442,7 +512,15 @@ FUBK_HOT void fubk20_line(fubk20_state_t *st, fubk_sample_t *buf, uint32_t off)
 #endif
     if (row == 0xFFFF) {
         // no picture: blanking, or a data line (teletext / captions; drawn on blanking)
-        if (st->vbi_on && s->vbi && vbi20_line(s->vbi, vl, st->fields, st->vbi_buf, a0, n_end))
+        if (st->vbi_on && s->vbi && (vbi20_line(s->vbi, vl, st->fields, st->vbi_buf, a0, n_end)
+#ifdef FUBK_SSAVI
+                || vbi20_ssavi_line(s->vbi, vl, st->fields + (s->lines > 400 && l > s->lines / 2u + 1u),
+                                    st->vbi_buf, a0, n_end)
+#endif
+#ifdef FUBK_MACROVISION
+                || vbi20_mv_line(s->vbi, vl, st->fields, st->vbi_buf, a0, n_end)
+#endif
+                ))
             copy_tmpl(buf, off, st->vbi_buf, a0, n_end);
         else
             copy_tmpl(buf, off, t, a0, n_end);
@@ -568,6 +646,10 @@ FUBK_HOT void fubk20_line(fubk20_state_t *st, fubk_sample_t *buf, uint32_t off)
     }
     if (s->ntext && row != 0xFFFF)
         text_overlay(s, row, buf, off);
+#ifdef FUBK_SSAVI
+    if (st->vbi_on && s->vbi && row != 0xFFFF)
+        ssavi_line(st, buf, off, t);
+#endif
     for (uint32_t i = spl, n = fubk20_next_len(st); i < n; i++)
         PUT(off + i, BLANK);                             // long line: 1 or 2 more samples
     advance(st);

@@ -153,3 +153,116 @@ VBI_HOT int vbi20_line(uint32_t kind, uint32_t line, uint32_t fields, uint8_t *o
     }
     return 0;
 }
+
+// --- Macrovision-type test signal ----------------------------------------------------------------
+// TMC2491A datasheet (Macrovision rev. 6.1 defaults), times in 13.5 MHz clocks from 0H:
+//   NTSC: first pair at 96 + 8 * 2 = 112, spacing 88 + 8 * 3 = 112, p-sync 24 + 2 * 3 = 30
+//   PAL : first pair at 96 + 8 * 3 = 120, spacing 56 + 8 * 3 = 80, p-sync 16 + 2 * 4 = 24,
+//         pattern FCh = pairs 3-8 of 8
+//   AGC pulse 2.7 us after each p-sync; p-sync to -240 mV, AGC pulse to +800 mV (117 IRE).
+// NTSC uses the first 6 pairs (a 7th would run past the end of the line).
+// Edges: raised cosine over 5 samples (10-90 % about 170 ns), centred on the given times.
+#define MV_CLK(c) (S0H + ((c) * 200 + 67) / 135)      // 13.5 MHz clocks -> sample (rounded)
+#define MV_PS (BLANK - 48)                             // -240 mV
+#define MV_AGC 160                                     // +800 mV above blanking
+#define MV_AGC_W 54                                    // 2.7 us
+#define MV_CYCLE_S 16                                  // mode 2: AGC level up and down in 16 s (own choice)
+#ifndef FUBK_MACROVISION
+#define FUBK_MACROVISION 1
+#endif
+
+static const uint8_t VBI_ATTR mv_edge[5] = {17, 64, 128, 192, 239};
+
+static VBI_HOT void mv_step(uint8_t *out, uint32_t pos, int32_t from, int32_t to)
+{
+    for (uint32_t i = 0; i < 5; i++)
+        out[pos - 2 + i] = (uint8_t)(from + ((to - from) * (int32_t)mv_edge[i] + 128) / 256);
+}
+
+VBI_HOT uint32_t vbi20_mv_amp(uint32_t kind, uint32_t fields, uint32_t mode)
+{
+    if (mode != 2)
+        return MV_AGC;
+    uint32_t per = (kind == VBI20_CC ? 60u : 50u) * MV_CYCLE_S;   // fields per cycle
+    uint32_t p = fields % per, h = per / 2;
+    return (p < h ? p : per - p) * MV_AGC / h;                        // triangle 0 .. 160 .. 0
+}
+
+VBI_HOT int vbi20_mv_line(uint32_t kind, uint32_t line, uint32_t fields, uint8_t *out, uint32_t n0, uint32_t n1)
+{
+    uint32_t first, spacing, ps_w, k0, k1;
+    if (kind == VBI20_TTX) {
+        if (!((line >= VBI20_MV_LINE1_PAL && line < VBI20_MV_LINE1_PAL + VBI20_MV_LINES_PAL) ||
+              (line >= VBI20_MV_LINE2_PAL && line < VBI20_MV_LINE2_PAL + VBI20_MV_LINES_PAL)))
+            return 0;
+        first = 120; spacing = 80; ps_w = 24; k0 = 2; k1 = 8;
+    } else if (kind == VBI20_CC) {
+        if (!((line >= VBI20_MV_LINE1_NTSC && line < VBI20_MV_LINE1_NTSC + VBI20_MV_LINES_NTSC) ||
+              (line >= VBI20_MV_LINE2_NTSC && line < VBI20_MV_LINE2_NTSC + VBI20_MV_LINES_NTSC)))
+            return 0;
+        first = 112; spacing = 112; ps_w = 30; k0 = 0; k1 = 6;
+    } else {
+        return 0;
+    }
+    if (n0 + 2 > MV_CLK(first + k0 * spacing) ||
+        n1 < MV_CLK(first + (k1 - 1) * spacing + ps_w) + MV_AGC_W + 3)
+        return 0;
+    int32_t agc = BLANK + (int32_t)vbi20_mv_amp(kind, fields + (line > 300), FUBK_MACROVISION);
+    memset(out + n0, BLANK, n1 - n0);
+    for (uint32_t k = k0; k < k1; k++) {
+        uint32_t p = MV_CLK(first + k * spacing), e1 = MV_CLK(first + k * spacing + ps_w);
+        uint32_t e2 = e1 + MV_AGC_W;
+        mv_step(out, p, BLANK, MV_PS);
+        memset(out + p + 3, MV_PS, e1 - p - 5);
+        mv_step(out, e1, MV_PS, agc);
+        memset(out + e1 + 3, (uint8_t)agc, e2 - e1 - 5);
+        mv_step(out, e2, agc, BLANK);
+    }
+    return 1;
+}
+
+VBI_HOT int vbi20_mv_stripe(uint32_t kind, uint32_t line)
+{
+    if (kind != VBI20_CC)
+        return 0;
+    uint32_t l0 = line >= 284 ? 284u : 21u;
+    return line >= l0 && line < l0 + 200 && (line - l0) % 20 < 4;
+}
+
+// --- SSAVI-style scrambling demo ---------------------------------------------------------------
+#define SSAVI_SEG 64                    // fields per scrambling mode (mode 1)
+#define SSAVI_X0 (S0H + 240)            // flag window 12 .. 52 us after 0H
+#define SSAVI_X1 (S0H + 1040)
+#define SSAVI_FLAG 140                  // 700 mV above blanking
+#ifndef FUBK_SSAVI
+#define FUBK_SSAVI 1
+#endif
+
+VBI_HOT uint32_t vbi20_ssavi_mode(uint32_t f, uint32_t opt)
+{
+    if (opt == 2)
+        return 3;
+    return ((f / SSAVI_SEG) * 2654435761u) >> 30;    // a fixed scrambled sequence of the 4 modes
+}
+
+VBI_HOT uint32_t vbi20_ssavi_k2(uint32_t kind)
+{
+    // mirror black and white: PAL blanking 64 <-> white 204 (-1: keeps chroma dips above 12
+    // in range); NTSC blanking 64 <-> white 207
+    return kind == VBI20_CC ? 271u : 267u;
+}
+
+VBI_HOT int vbi20_ssavi_line(uint32_t kind, uint32_t line, uint32_t f, uint8_t *out, uint32_t n0, uint32_t n1)
+{
+    uint32_t l1 = kind == VBI20_CC ? VBI20_SSAVI_FLAG_NTSC : VBI20_SSAVI_FLAG_PAL;
+    uint32_t l2 = l1 + (kind == VBI20_CC ? 263u : 313u);
+    if ((line != l1 && line != l2) || n0 > SSAVI_X0 || n1 < SSAVI_X1)
+        return 0;
+    memset(out + n0, BLANK, n1 - n0);
+    if (vbi20_ssavi_mode(f, FUBK_SSAVI) & 1) {
+        mv_step(out, SSAVI_X0, BLANK, BLANK + SSAVI_FLAG);
+        memset(out + SSAVI_X0 + 3, BLANK + SSAVI_FLAG, SSAVI_X1 - SSAVI_X0 - 5);
+        mv_step(out, SSAVI_X1, BLANK + SSAVI_FLAG, BLANK);
+    }
+    return 1;
+}

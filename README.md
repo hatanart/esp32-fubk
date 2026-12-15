@@ -42,6 +42,10 @@ colour block by colour block, so the colour is right within about 1°. Without a
 anti-PAL boxes were not grey and the RetroScaler and the OLED showed moving Hanover bars
 (horizontal colour stripes) on saturated colours.
 
+**See also:** [pico5644](https://github.com/hatanart/pico5644), the same test cards from a
+Raspberry Pi Pico 2 and an ADV7391 video encoder on its own board: composite, S-Video, YPbPr and
+RGB, and full Teefax teletext.
+
 ## Hardware
 
 Any board with the **original ESP32** works, for example a DevKitC, a LOLIN D32 or a WROOM-32
@@ -474,6 +478,10 @@ main differences:
   accents), not copied from a real unit. No other PM8503 functions (no clock, no scrolling).
 - **Gratings:** the finest ones (PAL 3.8 and 4.8 MHz) lie near the colour subcarrier and turn
   into colour patterns on composite, as with a real PM5644.
+- **Below black:** the EPROM data is clipped at BT.601 Y = 1 (about 48 mV below black), as a
+  digital video encoder does. The card's own sub-black areas stay. One stored line holds a
+  sync-level dip (the half-line equalising pulse); unclipped, it put a sync pulse into the middle
+  of PAL line 336 in v1.7 and v1.7.1.
 
 ### NTSC SMPTE bars
 
@@ -585,6 +593,20 @@ make -C host testprog PY=../../venv/bin/python     # pattern 16 decoded back (sy
                                                    # pattern 15: no burst, otherwise = pattern 12
 make -C host testtext PY=../../venv/bin/python     # the card text read back from the output
 ```
+
+### Experimental build options
+
+Two options for fun and for seeing how displays react; both are off in the prebuilt binary and
+in a normal build. Details in [esp32/README.md](esp32/README.md).
+
+- `idf.py -DFUBK_MACROVISION=1 build` (or `=2`: AGC level going up and down): Macrovision-type
+  copy protection pulses in the vertical blanking, in NTSC also colorstripe. Values from the
+  TMC2491A encoder datasheet. Displays and scalers normally ignore it; VCRs, DVD recorders and
+  many capture devices react.
+- `idf.py -DFUBK_SSAVI=1 build` (or `=2`: always scrambled): an SSAVI-style scrambled picture,
+  as on 1990s pay TV: horizontal sync suppressed and the picture inverted, changing every 64
+  fields, with an inversion flag before each field's picture for a homemade decoder. No key data,
+  so a real decoder does nothing with it. PAL PM5644 is not inverted (too slow).
 
 ### Older 4×fsc build
 

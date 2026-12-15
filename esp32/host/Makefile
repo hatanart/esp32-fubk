@@ -52,6 +52,12 @@ host20_u8: $(DEPS20)
 	$(CC) $(CFLAGS) -o $@ $(SRC20)
 host20_i2s16: $(DEPS20)
 	$(CC) $(CFLAGS) -DFUBK_I2S16 -o $@ $(SRC20)
+host20_ss1: $(DEPS20)
+	$(CC) $(CFLAGS) -DFUBK_I2S16 -DFUBK_SSAVI=1 -o $@ $(SRC20)
+host20_ss2: $(DEPS20)
+	$(CC) $(CFLAGS) -DFUBK_I2S16 -DFUBK_SSAVI=2 -o $@ $(SRC20)
+host20_mv: $(DEPS20)
+	$(CC) $(CFLAGS) -DFUBK_I2S16 -DFUBK_MACROVISION=2 -o $@ $(SRC20)
 host20_test_i2s16: $(DEPS20)
 	$(CC) $(CFLAGS) -DFUBK_I2S16 -DFUBK_TEST_FIELD -o $@ $(SRC20)
 
@@ -103,8 +109,33 @@ testvbi: host20_i2s16
 	$(PY) ../tools/check_vbi20.py pal288 ../out/v_p16_on.u8 ../out/v_p16_off.u8 89975
 	rm -f ../out/v_*.u8
 
+# Macrovision-type test signal (FUBK_MACROVISION=2): tools/check_mv20.py measures the pulses and
+# the NTSC colorstripe; all other lines must be unchanged.
+testmv: host20_i2s16 host20_mv
+	./host20_mv ../out/m_pal_on.u8 30 1 0 0 1 190 && ./host20_i2s16 ../out/m_pal_off.u8 30 1 0 0 1 190
+	$(PY) ../tools/check_mv20.py pal ../out/m_pal_on.u8 ../out/m_pal_off.u8 190
+	./host20_mv ../out/m_ntsc_on.u8 30 1 1 0 1 190 && ./host20_i2s16 ../out/m_ntsc_off.u8 30 1 1 0 1 190
+	$(PY) ../tools/check_mv20.py ntsc ../out/m_ntsc_on.u8 ../out/m_ntsc_off.u8 190
+	./host20_mv ../out/m_p16_on.u8 30 1 0 16 1 190 && ./host20_i2s16 ../out/m_p16_off.u8 30 1 0 16 1 190
+	$(PY) ../tools/check_mv20.py pal288 ../out/m_p16_on.u8 ../out/m_p16_off.u8 190
+	rm -f ../out/m_*.u8
+
+# SSAVI-style demo (FUBK_SSAVI): option 1 over 140 frames (mode changes, flag lines); option 2
+# (always inverted + sync off) on every pattern, so no inverted sample may wrap.
+testssavi: host20_i2s16 host20_ss1 host20_ss2
+	./host20_ss1 ../out/s_on.u8 140 1 0 0 1 0 && ./host20_i2s16 ../out/s_off.u8 140 1 0 0 1 0
+	$(PY) ../tools/check_ssavi20.py pal ../out/s_on.u8 ../out/s_off.u8 0 1
+	./host20_ss1 ../out/s_on.u8 140 1 1 0 1 0 && ./host20_i2s16 ../out/s_off.u8 140 1 1 0 1 0
+	$(PY) ../tools/check_ssavi20.py ntsc ../out/s_on.u8 ../out/s_off.u8 0 1
+	for std in 0 1; do for p in 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do \
+	  ./host20_ss2 ../out/s_on.u8 2 1 $$std $$p 1 0 >/dev/null && ./host20_i2s16 ../out/s_off.u8 2 1 $$std $$p 1 0 >/dev/null && \
+	  r=$$($(PY) ../tools/check_ssavi20.py $$( [ $$std = 1 ] && echo ntsc || echo pal ) ../out/s_on.u8 ../out/s_off.u8 0 2 $$p); \
+	  echo "$$r" | grep -q '^  OK' || { echo "$$r"; exit 1; }; echo "$$r" | tail -2 | head -1 | sed "s/^/  std $$std pattern $$p: /"; \
+	done; done
+	rm -f ../out/s_*.u8
+
 clean20:
-	rm -f host20_u8 host20_i2s16 host20_test_i2s16 ../out/c20_*.u8
+	rm -f host20_u8 host20_i2s16 host20_mv host20_ss1 host20_ss2 host20_test_i2s16 ../out/c20_*.u8
 
 clean:
 	rm -f $(BINS) ../out/c_*.u8

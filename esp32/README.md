@@ -271,6 +271,46 @@ Default build = 20 MHz standard PAL (`FUBK_20MHZ=1`, the others off):
   (mid-picture) the data shows as a noise line in every pattern and the TV says teletext is not
   available: its decoder only reads the blanking lines.
 
+## Experimental: Macrovision-type test signal (`FUBK_MACROVISION`)
+
+Off by default. `idf.py -DFUBK_MACROVISION=1 build` (AGC pulses at full level) or `=2` (AGC level
+going up and down over 16 s). For checking how TVs, capture devices, scalers and VCRs react to
+copy-protected video; it only adds pulses, nothing is removed or decoded.
+
+- **Source:** the TMC2491A encoder datasheet (Macrovision process rev. 6.1, power-up defaults).
+  The full Macrovision specification is licensed and not public.
+- **Pseudo-sync + AGC pulse pairs** on blank lines: p-sync from blanking to -240 mV, then an AGC
+  pulse to +800 mV for 2.7 us, edges raised-cosine over 5 samples.
+  - PAL (and the 288p page): lines 9-18 / 321-330, 6 pairs from 20.74 us after 0H, every
+    5.93 us, p-sync 1.78 us (the chip's pairs 3-8).
+  - NTSC: lines 12-19 / 275-282, 6 pairs from 8.30 us, every 8.30 us, p-sync 2.22 us. No pulses
+    on the 240p page (no data lines there).
+- **Colorstripe (NTSC):** burst inverted on 4 lines in every 20, 10 groups per field: lines
+  21-24, 41-44, .. 201-204 and 284-287, .. 464-467.
+- **Not done:** the back porch pulses around vertical sync, and the raised VBI blanking / sync
+  tip (+10 / -30 IRE). The cycling period (16 s) is our own choice; the datasheet doesn't give it.
+- **Check:** `make -C host testmv` measures every pulse (start, width, level), the AGC level per
+  field and the inverted bursts, and checks that all other lines are unchanged.
+- **Hardware:** not tried yet.
+
+## Experimental: SSAVI-style scrambling demo (`FUBK_SSAVI`)
+
+Off by default. `idf.py -DFUBK_SSAVI=1 build` (mode changes every 64 fields) or `=2` (always
+fully scrambled). Looks like SSAVI (sync suppression and active video inversion); it is not real
+SSAVI: no subscriber or key data, so a real decoder does nothing with it.
+
+- **Per field** (vbi20.c `vbi20_ssavi_mode`): bit 0 = active video inverted, bit 1 = horizontal
+  sync raised to blanking on picture lines. Mode 1 runs through a fixed scrambled sequence of the
+  4 combinations. Vertical blanking lines keep normal sync; the burst stays.
+- **Inversion:** sample -> k2 - sample on the active samples (PAL k2 = 267, NTSC 271: black and
+  white swap), two samples per 32-bit word. The PAL half line 623 is inverted up to its mid-line
+  pulse only; a sync-level pulse inside the picture data (PM5644 PAL line 336) is left alone.
+- **Flag for a homemade decoder:** PAL lines 22 / 335, NTSC lines 20 / 283 carry 700 mV from 12 to
+  52 us after 0H when that field is inverted, blanking when not.
+- **Check:** `make -C host testssavi`: mode 1 over 140 frames, mode 2 on every pattern in both
+  standards (no inverted sample may wrap).
+- **Hardware:** not tried yet.
+
 ## Front panel and NTSC (20 MHz build)
 
 | pin | function |
