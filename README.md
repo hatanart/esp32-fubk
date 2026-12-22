@@ -482,6 +482,15 @@ main differences:
   digital video encoder does. The card's own sub-black areas stay. One stored line holds a
   sync-level dip (the half-line equalising pulse); unclipped, it put a sync pulse into the middle
   of PAL line 336 in v1.7 and v1.7.1.
+- **Anti-PAL borders (PAL, since v1.8):** the castellations of the left and right border carry
+  chroma that flips line by line against the PAL scheme, so a delay-line TV shows them grey.
+  The PAL unit stores two variants and swaps them every frame, in step with the V-switch, so
+  the transmitted border signal is the same in every frame. Up to v1.7.2 only the first frame
+  was used and the border chroma inverted every frame. Which of the two frames meets which
+  V-switch sign on a real unit is not known (?).
+- **Chroma timing (since v1.8):** the EPROMs store chroma 2 (PAL) / 3 (NTSC) samples ahead of
+  luma, to make up for the PM5644's own analog chroma filters. Our filters add no delay, so
+  chroma is now delayed by that (148 / 222 ns); up to v1.7.2 it came that much early.
 
 ### NTSC SMPTE bars
 

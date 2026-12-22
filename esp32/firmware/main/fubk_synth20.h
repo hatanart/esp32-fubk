@@ -79,6 +79,8 @@ typedef struct {
     uint8_t ph_reset;                    // subcarrier phase back to 0 at every field start
     const fubk20_textbox_t *text;        // text lines on this card (in RAM), ntext of them
     uint8_t ntext, txt_black;            // txt_black: black level of its text boxes (DAC steps)
+    const uint16_t *uvswap;              // odd frames: UV block b is uvswap[b] (PAL PM5644: its
+                                         // anti-PAL borders swap every frame), 0 = none
 } fubk20_std_t;
 
 extern const fubk20_std_t fubk20_pal, fubk20_ntsc;
@@ -127,7 +129,7 @@ void fubk20_skip(fubk20_state_t *st);
 // the index into fubk20_pattern_tables()), and fills *dst; a table for which place() returns 0
 // stays in flash. Returns the bytes left in flash. fubk20_pattern_tables() gives the RAM size of
 // each of its FUBK20_NTABLES tables (0 = none).
-#define FUBK20_NTABLES 9
+#define FUBK20_NTABLES 10
 typedef void *(*fubk20_place_t)(uint32_t table, uint32_t bytes, void *ctx);
 uint32_t fubk20_pattern_bytes(const fubk20_std_t *pats, uint32_t k);
 void fubk20_pattern_tables(const fubk20_std_t *pats, uint32_t k, uint32_t sz[FUBK20_NTABLES]);

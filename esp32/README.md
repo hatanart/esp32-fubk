@@ -160,12 +160,28 @@ Default build = 20 MHz standard PAL (`FUBK_20MHZ=1`, the others off):
     240-241, half a line below the frame centre as on the original. Up to v1.6 it sat 2 rows
     higher.
   - Not yet compared with a real PM5644's output.
+- PAL anti-PAL borders (v1.8): the PAL control EPROM has 4 field tables (6E26h, 718Ch, 74F2h,
+  7858h for fields 1-4); 74F2h / 7858h differ only in ctrl bit 1 (the edge row variant). The
+  variants differ only in the border castellations (V on the left, about pixels 10-73; U on the
+  right, 646-687, opposite signs), which alternate line by line; frame 2 swaps them. Y is
+  identical. `pm5644.fields()` returns 4 PAL fields, `patterns20.pm5644()` 2 data frames.
+  Frame 2 turns out to be frame 1 with 36 of the 477 UV blocks replaced, always by the same
+  block, so `make_tables20.uv_swap_frames()` keeps frame 1's rows and a 954-byte block map
+  (`uvswap`, the 10th pattern table): `apply_row` maps UV blocks on odd frames. A second delta
+  list would have cost 22 KB of RAM that isn't there. The model keeps both frames;
+  `make -C host test20` checks both. Our frame 0 (V-switch + on line 1) gets fields 1-2; the
+  real unit's relation is unknown (?). Found in pico5644 (2026-12-22).
+- Chroma lead (v1.8): the chroma EPROMs lead luma by 2 (PAL) / 3 (NTSC) samples at 13.5 MHz
+  (making up for the PM5644's analog chroma filters; scoped on pico5644). Our Gaussian chroma
+  filter has no delay, so `pm5644()` resamples chroma `pm5644.CHROMA_LEAD` samples later. The
+  2 LSBs of luma (EPROM 56231 / 56781) are not used: the DAC step (5 mV) is the same as the
+  8-bit data's (700 mV / 140), so they would not reach the output.
 - Each standard has its own order (`patterns20.ORDER`): PAL FuBK, PM5644, extras; NTSC PM5644,
   SMPTE, extras. In C `F20_PATTERNS(MAIN)` lists them with the built-in card (main tables,
   always in RAM) at `FUBK20_PAL_MAIN` / `FUBK20_NTSC_MAIN`. NTSC copies PM5644 to RAM at start.
 - RAM: `pat_arena` is 53 KB, allocated before the tasks take their stacks. `fubk20_pattern_load`
   calls `place(table, bytes)` per table; main20.c puts the set of tables that fills the arena
-  best there (all 2^9 sets tried) and the rest in heap blocks. PM5644 PAL is built without flat
+  best there (all 2^10 sets tried) and the rest in heap blocks. PM5644 PAL is built without flat
   colours (90 KB instead of 102): arena uvpool + delta + small tables, ypool (38 KB) on the
   heap; free heap then 15 KB. With 102 KB, delta did not fit (the largest free block is only
   49 KB once the tasks run) and stayed in flash. The image page leaves 7.7 KB free, so the

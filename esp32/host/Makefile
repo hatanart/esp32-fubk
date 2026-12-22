@@ -80,6 +80,8 @@ test20: host20_u8 host20_i2s16 host20_test_i2s16
 	done 2>/dev/null; ./host20_i2s16 ../out/c20_ntsc_pat00.u8 1 1 1 0 2>/dev/null && \
 	  cmp ../out/c20_ntsc_pat00.u8 ../out/model20_ntsc_pat00.u8 && \
 	  echo "patterns 0-16, PAL + NTSC (PAL 1 + NTSC 0 = PM5644), split: identical to the model"
+	./host20_i2s16 ../out/c20_pal_pat01_2frames.u8 2 1 0 1
+	cmp ../out/c20_pal_pat01_2frames.u8 ../out/model20_pal_pat01_2frames.u8 && echo "PAL PM5644, both data frames: identical to the model"
 	./host20_i2s16 ../out/c20_pal_switch.u8 5 1 0 0,2,5,8,0
 	cmp ../out/c20_pal_switch.u8 ../out/model20_pal_switch.u8 && echo "PAL pattern switching (FuBK, crosshatch, bars, red, FuBK): identical to the model"
 	./host20_u8 ../out/c20_ntsc_switch.u8 4 0 1 1,5,9,1

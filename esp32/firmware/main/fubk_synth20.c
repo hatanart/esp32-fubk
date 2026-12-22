@@ -59,7 +59,7 @@ _Static_assert((uint64_t)(N20_SPL + 1) * N20_PH_NUM + N20_PH_DEN < (1ull << 32),
     P##_VSWITCH, P##_DATA_FRAMES, P##_POS_BITS, P##_Y_BITS,                              \
     p##_tmpl, p##_line_info, p##_ypool, p##_rowmap, p##_row_start, p##_delta, p##_uvpool, \
     p##_car, p##_bu, p##_bv, p##_flat, p##_wtab, P##_WLEN, P##_LONG_PERIOD, P##_BURST_OFS, P##_VBI, 0, 0, P##_IMG_X0, 0, 0, 0, 0, 0,    \
-    P##_TEXT, P##_NTEXT, P##_TXT_BLACK }
+    P##_TEXT, P##_NTEXT, P##_TXT_BLACK, 0 }
 const fubk20_std_t fubk20_pal = STD(f20, F20, "PAL");
 const fubk20_std_t fubk20_ntsc = STD(n20, N20, "NTSC");
 
@@ -67,20 +67,20 @@ const fubk20_std_t fubk20_ntsc = STD(n20, N20, "NTSC");
 // timing is the standard's (lines = P##_LINES, line_info = p##_line_info, ...) or its own
 #define PAT(p, P, nm, pb, yb, ypool, row_start, delta, uvpool, flat, wtab,                  \
             lines, rows, line_info, rowmap, vbi, img_rows, img_pal, short_line, short_by,    \
-            ext_every, ext_n, ph_reset, text, ntext) {                                    \
+            ext_every, ext_n, ph_reset, text, ntext, uvswap) {                                    \
     nm, P##_SPL, lines, P##_A0, P##_NB, P##_BW0, P##_BWN, rows,                          \
     P##_CAR_N, P##_CAR_STEP, P##_CAR_INV, P##_PH_NUM, P##_PH_DEN,                        \
     P##_VSWITCH, 1, pb, yb,                                                              \
     p##_tmpl, line_info, ypool, rowmap, row_start, delta, uvpool,                        \
     p##_car, p##_bu, p##_bv, flat, wtab, P##_WLEN, P##_LONG_PERIOD, P##_BURST_OFS, vbi,  \
     img_rows, img_pal, P##_IMG_X0, short_line, short_by, ext_every, ext_n, ph_reset,       \
-    text, ntext, P##_TXT_BLACK }
+    text, ntext, P##_TXT_BLACK, uvswap }
 _Static_assert(PATTERNS20_COUNT == FUBK20_NPAT, "FUBK20_NPAT does not match patterns20_tables.h");
 _Static_assert(F20_PATTERNS_MAIN == FUBK20_PAL_MAIN && N20_PATTERNS_MAIN == FUBK20_NTSC_MAIN, "main card position");
 const fubk20_std_t fubk20_pal_pat[FUBK20_NPAT] = { F20_PATTERNS(STD(f20, F20, "PAL FuBK")) };
 const fubk20_std_t fubk20_ntsc_pat[FUBK20_NPAT] = { N20_PATTERNS(STD(n20, N20, "NTSC SMPTE bars")) };
 
-typedef struct { uint32_t row_start, delta, ypool, uvpool, flat, wtab, line_info, rowmap, img_pal; } pat_size_t;
+typedef struct { uint32_t row_start, delta, ypool, uvpool, flat, wtab, line_info, rowmap, img_pal, uvswap; } pat_size_t;
 static const pat_size_t pal_size[FUBK20_NPAT] = { F20_PATTERNS_SIZES };
 static const pat_size_t ntsc_size[FUBK20_NPAT] = { N20_PATTERNS_SIZES };
 
@@ -111,14 +111,14 @@ uint32_t fubk20_pattern_bytes(const fubk20_std_t *pats, uint32_t k)
 {
     const pat_size_t *z = &(pats == fubk20_ntsc_pat ? ntsc_size : pal_size)[k];
     return AL4(z->row_start) + AL4(z->delta) + AL4(z->ypool) + AL4(z->uvpool) + AL4(z->flat) + AL4(z->wtab)
-         + AL4(z->line_info) + AL4(z->rowmap) + AL4(z->img_pal);
+         + AL4(z->line_info) + AL4(z->rowmap) + AL4(z->img_pal) + AL4(z->uvswap);
 }
 
 void fubk20_pattern_tables(const fubk20_std_t *pats, uint32_t k, uint32_t sz[FUBK20_NTABLES])
 {
     const pat_size_t *z = &(pats == fubk20_ntsc_pat ? ntsc_size : pal_size)[k];
     const uint32_t t[FUBK20_NTABLES] = { z->row_start, z->delta, z->ypool, z->uvpool, z->flat, z->wtab,
-                                         z->line_info, z->rowmap, z->img_pal };
+                                         z->line_info, z->rowmap, z->img_pal, z->uvswap };
     for (int i = 0; i < FUBK20_NTABLES; i++)
         sz[i] = AL4(t[i]);
 }
@@ -132,9 +132,9 @@ uint32_t fubk20_pattern_load(const fubk20_std_t *pats, uint32_t k, fubk20_place_
     // largest tables first, so they get the large free spaces
     enum { NT = FUBK20_NTABLES };
     const uint32_t sz[NT] = { z->row_start, z->delta, z->ypool, z->uvpool, z->flat, z->wtab,
-                              z->line_info, z->rowmap, z->img_pal };
+                              z->line_info, z->rowmap, z->img_pal, z->uvswap };
     const void *const src[NT] = { s->row_start, s->delta, s->ypool, s->uvpool, s->flat, s->wtab,
-                                  s->line_info, s->rowmap, s->img_pal };
+                                  s->line_info, s->rowmap, s->img_pal, s->uvswap };
     const void *ram[NT] = { 0 };
     uint32_t done = 0, missed = 0;
     for (int n = 0; n < NT; n++) {
@@ -153,7 +153,7 @@ uint32_t fubk20_pattern_load(const fubk20_std_t *pats, uint32_t k, fubk20_place_
     }
 #define SET(i, f) if (ram[i]) dst->f = (__typeof__(dst->f))ram[i];
     SET(0, row_start) SET(1, delta) SET(2, ypool) SET(3, uvpool) SET(4, flat) SET(5, wtab)
-    SET(6, line_info) SET(7, rowmap) SET(8, img_pal)
+    SET(6, line_info) SET(7, rowmap) SET(8, img_pal) SET(9, uvswap)
 #undef SET
     return missed;
 }
@@ -204,11 +204,13 @@ static FUBK_HOT uint32_t apply_row(fubk20_state_t *st)
         uint32_t pb = s->pos_bits, yb = s->y_bits;
         uint32_t pmask = (1u << pb) - 1, ymask = (1u << yb) - 1;
         const uint32_t *d = s->delta;
+        const uint16_t *sw = (st->frame & 1) ? s->uvswap : 0;
         for (uint32_t e = s->row_start[idx], e1 = s->row_start[idx + 1]; e < e1; e++) {
             uint32_t v = d[e];
             uint32_t pos = v & pmask;
+            uint32_t uv = v >> (pb + yb);
             st->cur_y[pos] = (uint16_t)((v >> pb) & ymask);
-            st->cur_uv[pos] = (uint16_t)(v >> (pb + yb));
+            st->cur_uv[pos] = (uint16_t)(sw ? sw[uv] : uv);
         }
     }
     return row;

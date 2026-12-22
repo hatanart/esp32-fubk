@@ -466,7 +466,7 @@ static void load_ram(uint32_t k)
 {
     int64_t t0 = esp_timer_get_time();
     heap_free();
-    // the tables that fill pat_arena best (all 2^9 sets; most patterns fit completely)
+    // the tables that fill pat_arena best (all 2^10 sets; most patterns fit completely)
     uint32_t sz[FUBK20_NTABLES], best = 0;
     fubk20_pattern_tables(PATS, k, sz);
     arena_mask = 0;

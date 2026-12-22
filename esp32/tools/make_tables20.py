@@ -897,6 +897,12 @@ def write_patterns_header(path, items):
             else:
                 fl, wt = '0', '0'
             nfl = len(tb['flat']) if len(tb['wtab']) else 0
+            if 'uvswap' in tb:
+                f.write('// odd frames: UV block b is uvswap[b] (the second data frame)\n')
+                c_array(f, 'uint16_t', f'{q}_uvswap', tb['uvswap'], 16, attr=A)
+                sw, nsw = f'{q}_uvswap', 2 * tb['uvswap'].size
+            else:
+                sw, nsw = '0', 0
             if tb.get('own_timing'):
                 f.write('// own line timing (line_info: bits 0-5 template kind, bit 6 sync in picture, bit 7 burst)\n')
                 c_array(f, 'uint8_t', f'{q}_line_info', tb['line_info'], attr=A)
@@ -925,15 +931,15 @@ def write_patterns_header(path, items):
             else:
                 ir, ip, npal = '0', '0', 0
             SIZES[std.name].append(f"{{{2 * tb['row_start'].size}, {4 * tb['delta'].size}, {tb['ypool'].size}, "
-                                   f"{tb['uvpool'].size}, {nfl}, {tb['wtab'].size}, {nli}, {nrm}, {npal}}}")
+                                   f"{tb['uvpool'].size}, {nfl}, {tb['wtab'].size}, {nli}, {nrm}, {npal}, {nsw}}}")
             PAT_LIST[std.name].append(f'PAT({p}, {P}, "{std.name} {name}", {pb}, {yb}, '
                                       f'{q}_ypool, {q}_row_start, {q}_delta, {q}_uvpool, {fl}, {wt}, '
-                                      f'{lines}, {rows}, {li}, {rm}, {vbi}, {ir}, {ip}, {short}, {text})')
+                                      f'{lines}, {rows}, {li}, {rm}, {vbi}, {ir}, {ip}, {short}, {text}, {sw})')
         for std, macro in ((PAL, 'F20_PATTERNS'), (NTSC, 'N20_PATTERNS')):
             f.write('\n// the button order; MAIN = the built-in test card of the standard (main tables)\n')
             f.write(f'#define {macro}(MAIN) \\\n    ' + ', \\\n    '.join(PAT_LIST[std.name]) + '\n')
             f.write(f'#define {macro}_MAIN {MAIN[std.name]}   // its position\n')
-            f.write(f'// bytes of row_start, delta, ypool, uvpool, flat, wtab, line_info, rowmap, img_pal\n')
+            f.write(f'// bytes of row_start, delta, ypool, uvpool, flat, wtab, line_info, rowmap, img_pal, uvswap\n')
             f.write(f'// (copied to RAM with the pattern; the image rows are copied by the firmware)\n')
             f.write(f'#define {macro}_SIZES ' + ', '.join(SIZES[std.name]) + '\n')
         n = {len(v) for v in PAT_LIST.values()}
@@ -941,6 +947,24 @@ def write_patterns_header(path, items):
         f.write(f'#define PATTERNS20_COUNT {len(PAT_LIST["PAL"])}   // patterns per standard\n')
         f.write('#endif\n')
     return n.pop()
+
+
+def uv_swap_frames(tb):
+    """A pattern with 2 data frames that differ only in UV blocks, each block always replaced by
+    the same one (PAL PM5644: the anti-PAL borders swap every frame): the C tables keep frame 1's
+    rows and a block map for odd frames (uvswap), about 1 KB instead of a second delta list.
+    tb keeps both frames for the model."""
+    R = tb['std'].rows
+    assert tb['Yq'].shape[0] == 2 and (tb['ymap'][:R] == tb['ymap'][R:]).all()
+    sw = np.arange(tb['uvmap'].max() + 1)
+    seen = np.zeros(sw.size, bool)
+    for a, b in zip(tb['uvmap'][:R].ravel(), tb['uvmap'][R:].ravel()):
+        assert not seen[a] or sw[a] == b, 'frame 2 is not a UV block map of frame 1'
+        sw[a], seen[a] = b, True
+    assert (sw[tb['uvmap'][:R]] == tb['uvmap'][R:]).all()
+    tb['uvswap'] = sw
+    tb['row_start'] = tb['row_start'][:R + 1]
+    tb['delta'] = tb['delta'][:tb['row_start'][-1]]
 
 
 def report(tb):
@@ -1017,6 +1041,8 @@ def main():
                 pic = fn(std)
                 tb = build((PAL_LOCK if std is PAL else NTSC_LOCK) if kind == 'lock' else std, *pic,
                            flat=kind not in ('noflat', 'lock'))   # lock: 36 colours, 76 KB of flat waveforms
+                if tb['Yq'].shape[0] > 1:
+                    uv_swap_frames(tb)
                 if name == 'PM5644':                # both text lines in its two boxes
                     tb['text'] = pm5644_text_boxes(std, pic[0])
                 if kind == 'noburst':               # same timing, burst off on every line
@@ -1025,7 +1051,7 @@ def main():
             items.append((std, tb, name))
             tbs[std.name].append(tb)
             sz = 2 * tb['row_start'].size + 4 * tb['delta'].size + tb['ypool'].size + tb['uvpool'].size \
-                + tb['wtab'].size + (len(tb['flat']) if len(tb['wtab']) else 0)
+                + tb['wtab'].size + (len(tb['flat']) if len(tb['wtab']) else 0) + 2 * len(tb.get('uvswap', ()))
             if tb.get('own_timing'):
                 sz += 3 * tb['std'].lines
             if 'img' in tb:
@@ -1037,6 +1063,9 @@ def main():
             m, offs = model(tb, 1)
             tag = 'pal' if std is PAL else 'ntsc'
             m.tofile(os.path.join(outdir, f'model20_{tag}_pat{k:02d}.u8'))
+            nd = tb['Yq'].shape[0]
+            if nd > 1:                              # PAL PM5644: all its data frames
+                model(tb, nd)[0].tofile(os.path.join(outdir, f'model20_{tag}_pat{k:02d}_{nd}frames.u8'))
             img, w = pt.to_rgb8(tb['std'], *pic)
             Image.fromarray(img).resize((w, img.shape[0]), Image.LANCZOS).save(
                 os.path.join(outdir, f'preview_{tag}_pat{k:02d}.png'))

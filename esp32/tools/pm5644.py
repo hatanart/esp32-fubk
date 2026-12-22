@@ -27,6 +27,16 @@ How the data is stored (both units):
     constants exactly on the half lines. Field interleave checked by smoothness. PAL is then
     centred (cross rows 287-288 of 576); NTSC sits half a line low (as the original).
     Not compared with a real PM5644 output (?).
+  - PAL has 4 field tables (6E26h, 718Ch, 74F2h, 7858h for fields 1-4 of the 8-field
+    sequence): fields 3-4 differ from 1-2 only in ctrl bit 1 (the edge row variant). The two
+    variants differ only in the border castellations: V on the left border, U on the right,
+    with opposite signs. Line by line they alternate (anti-PAL borders), and frame 2 swaps them,
+    in step with the V-switch, which flips per frame on a given line (625 lines). So the
+    transmitted border chroma is the same in every frame. (Found in pico5644, 2026-12-22.)
+    NTSC has 2 tables (5E90h, 616Fh).
+  - Chroma lead: the chroma EPROMs are 2 (PAL) / 3 (NTSC) luma samples ahead of luma, to make
+    up for the PM5644's own analog chroma filters. CHROMA_LEAD is that, in 13.5 MHz samples;
+    the pattern builder delays chroma by it.
   - On the 720-sample BT.601 line (sample 0 = 132 (PAL) / 122 (NTSC) samples after 0H at
     13.5 MHz): blank, edge cols, centre cols, edge cols, blank. PAL: 10 + 110 (edge 146..255)
     + 480 (centre 0..479) + 112 (edge 256..367) + 8; NTSC: 4 + 120 (136..255) + 512 + 80
@@ -49,7 +59,7 @@ UNITS = {
     'PAL': dict(dir='PM5644G00', rows=512, nrec=288, black=181, white=41, vsign=1,
                 y=('56191_CSUM_9A6A', '56201_CSUM_4E67', '56211_CSUM_3172', '56221_CSUM_7F95'),
                 u=('56261_CSUM_2DA9', '56271_CSUM_2E0F'), v=('56241_CSUM_F0DF', '56251_CSUM_F397'),
-                ctrl='59371_CSUM_A100', tables=(0x6E26, 0x718C),
+                ctrl='59371_CSUM_A100', tables=(0x6E26, 0x718C, 0x74F2, 0x7858),
                 t0=132, pad_l=10, edge_l=(146, 256), centre=480, edge_r=(256, 368), pad_r=8),
     'NTSC': dict(dir='PM5644M00', rows=410, nrec=243, black=170, white=38, vsign=-1,
                  y=('56741_CSUM_0D4A', '56751_CSUM_F7B6', '56761_CSUM_03DF', '56771_CSUM_1A71'),
@@ -58,6 +68,7 @@ UNITS = {
                  t0=122, pad_l=4, edge_l=(136, 256), centre=512, edge_r=(256, 336), pad_r=4),
 }
 FS_SRC = 13.5e6
+CHROMA_LEAD = {'PAL': 2, 'NTSC': 3}     # chroma ahead of luma in the EPROMs (13.5 MHz samples)
 
 
 def _name(part):
@@ -93,19 +104,23 @@ def _rom(u, part, n):
 
 
 def _field_lines(std_name, ctrl, tables):
-    """Per field the records of its picture lines, top to bottom (see the module docstring)."""
+    """Per field the records of its picture lines, top to bottom (see the module docstring).
+    tables: one pair (field 1, field 2) per frame."""
     r = lambda t, k: tuple(int(x) for x in ctrl[t + 3 * k:t + 3 * k + 3])
-    a, b = tables
-    if std_name == 'PAL':
-        return ([(0x43, 0xFD, 0x02), r(a, 0)] + [r(a, k) for k in range(2, 288)],
-                [r(b, 1)] + [r(b, k) for k in range(2, 288)] + [(0x42, 0x00, 0x03)])
-    return ([r(a, 1)] + [r(a, k) for k in range(2, 243)] + [(0x42, 0x00, 0x03)],
-            [(0x41, 0x05, 0x02), r(b, 0)] + [r(b, k) for k in range(2, 243)])
+    out = []
+    for a, b in zip(tables[0::2], tables[1::2]):
+        if std_name == 'PAL':
+            out += [[(0x43, 0xFD, 0x02), r(a, 0)] + [r(a, k) for k in range(2, 288)],
+                    [r(b, 1)] + [r(b, k) for k in range(2, 288)] + [(0x42, 0x00, 0x03)]]
+        else:
+            out += [[r(a, 1)] + [r(a, k) for k in range(2, 243)] + [(0x42, 0x00, 0x03)],
+                    [(0x41, 0x05, 0x02), r(b, 0)] + [r(b, k) for k in range(2, 243)]]
+    return out
 
 
 def fields(std_name):
-    """The two fields as BT.601 lines, top to bottom (PAL from line 23 / 336, NTSC from 21 / 283):
-    (Y, U, V), each (2, nrec, 720) in units of the white
+    """The fields as BT.601 lines, top to bottom (PAL from line 23 / 336, NTSC from 21 / 283):
+    (Y, U, V), each (fields, nrec, 720) in units of the white; PAL 4 fields (2 frames), NTSC 2
     level (Y 0 = black .. 1 = white; U = 0.493 (B - Y), V = 0.877 (R - Y)). Chroma repeated per
     luma sample pair."""
     u = UNITS[std_name]
@@ -118,8 +133,9 @@ def fields(std_name):
     Y = (u['black'] - Y) / sc
     U = np.repeat((128 - U) / sc, 2, axis=1)                 # to luma sample positions
     V = np.repeat(u['vsign'] * (128 - V) / sc, 2, axis=1)
-    out = np.zeros((3, 2, u['nrec'], 720))
-    for f, recs in enumerate(_field_lines(std_name, ctrl, u['tables'])):
+    fl = _field_lines(std_name, ctrl, u['tables'])
+    out = np.zeros((3, len(fl), u['nrec'], 720))
+    for f, recs in enumerate(fl):
         assert len(recs) == u['nrec']
         for i, (c, e, v) in enumerate(recs):
             cr, er = 2 * v + (c & 1), 2 * e + ((c >> 1) & 1)
@@ -137,4 +153,4 @@ if __name__ == '__main__':
     download()
     for s in UNITS:
         y, _, _ = fields(s)
-        print(f'{s}: 2 fields x {y.shape[1]} lines, luma {y.min():.2f} .. {y.max():.2f} (0 = black, 1 = white)')
+        print(f'{s}: {y.shape[0]} fields x {y.shape[1]} lines, luma {y.min():.2f} .. {y.max():.2f} (0 = black, 1 = white)')

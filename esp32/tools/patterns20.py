@@ -302,10 +302,11 @@ def image_256(std):
 def pm5644(std):
     """Philips PM5644 colour circle from its EPROM dumps (tools/pm5644.py): PAL from the G00
     unit, NTSC from the M00 unit. 720 samples at 13.5 MHz per line, resampled to the 20 MHz grid
-    as FuBK (luma 6.2 MHz windowed sinc, chroma 1.3 MHz Gaussian)."""
+    as FuBK (luma 6.2 MHz windowed sinc, chroma 1.3 MHz Gaussian). PAL: 2 data frames (the
+    anti-PAL borders swap every frame, tools/pm5644.py); NTSC 1."""
     import pm5644 as pm
     u = pm.UNITS[std.name]
-    Yf, Uf, Vf = pm.fields(std.name)                         # (2 fields, records, 720)
+    Yf, Uf, Vf = pm.fields(std.name)                         # (fields, records, 720)
     # Some records hold a sync-level dip at mid-line (-0.43 of white: the half-line equalising
     # pulse). PAL field 2 starts with one (line 336), which made a sync pulse inside the picture
     # (v1.7). Clip at BT.601 Y = 1 (-15/219 of white, about -48 mV), as a digital encoder does;
@@ -317,19 +318,23 @@ def pm5644(std):
     # index k + 2).
     o = (0, 0) if std.name == 'PAL' else (1, 2)
     recs = [(r % 2, r // 2 + o[r % 2]) for r in range(std.rows)]
-    rows = lambda a: np.array([a[f, i] for f, i in recs])
+    rows = lambda a: np.concatenate([[a[2 * df + f, i] for f, i in recs] for df in range(len(a) // 2)])
+    nd = len(Yf) // 2                                         # data frames
     c = Canvas(std)
     t0 = u['t0'] / pm.FS_SRC
     M = mt.pe.resample_matrix(c.t, pm.FS_SRC, 720, t0, fc=6.2e6)
+    # chroma delayed by the EPROMs' chroma lead (a digital encoder has no analog chroma filter
+    # delay to make up for): 148 ns PAL, 222 ns NTSC
+    Mc = mt.pe.resample_matrix(c.t, pm.FS_SRC, 720, t0 + pm.CHROMA_LEAD[std.name] / pm.FS_SRC, fc=6.2e6)
     Y = (c.black + c.span * rows(Yf)) @ M.T
-    U = gaussian_filter1d(c.span * rows(Uf), mt.pe.CHROMA_SIGMA, axis=-1, mode='nearest') @ M.T
-    V = gaussian_filter1d(c.span * rows(Vf), mt.pe.CHROMA_SIGMA, axis=-1, mode='nearest') @ M.T
+    U = gaussian_filter1d(c.span * rows(Uf), mt.pe.CHROMA_SIGMA, axis=-1, mode='nearest') @ Mc.T
+    V = gaussian_filter1d(c.span * rows(Vf), mt.pe.CHROMA_SIGMA, axis=-1, mode='nearest') @ Mc.T
     # inside the synth's active window: edges 0.2 us outside the card's own (blank) borders
     a = (t0 + (u['pad_l'] - 3) / pm.FS_SRC, t0 + (720 - u['pad_r'] + 2) / pm.FS_SRC)
     area = mt.pe._step(c.t, a[0], 100e-9) - mt.pe._step(c.t, a[1], 100e-9)
     Y, U, V = (x * area for x in (Y, U, V))
-    _blank_half_lines(std, c.t, Y, U, V)
-    return tuple(x[None] for x in (Y, U, V))
+    _blank_half_lines(std, c.t, *(x[k * std.rows:(k + 1) * std.rows] for k in range(nd) for x in (Y, U, V)))
+    return tuple(x.reshape(nd, std.rows, -1) for x in (Y, U, V))
 
 
 def _blank_half_lines(std, t, *arrays):
