@@ -307,10 +307,10 @@ def pm5644(std):
     import pm5644 as pm
     u = pm.UNITS[std.name]
     Yf, Uf, Vf = pm.fields(std.name)                         # (fields, records, 720)
-    # Some records hold a sync-level dip at mid-line (-0.43 of white: the half-line equalising
-    # pulse). PAL field 2 starts with one (line 336), which made a sync pulse inside the picture
-    # (v1.7). Clip at BT.601 Y = 1 (-15/219 of white, about -48 mV), as a digital encoder does;
-    # the card's own sub-black areas (down to -0.08) stay.
+    # Clip at BT.601 Y = 1 (-15/219 of white, about -48 mV), as a digital encoder does; the
+    # card's own sub-black areas (down to -0.08) stay. (v1.7.2: the half-line records hold a
+    # sync-level dip in their blanked half, and v1.7-v1.7.1 played one on full line 336. Since
+    # v1.8.1 that half is blanked, so this is only a guard.)
     Yf = np.maximum(Yf, -15 / 219)
     # pm.fields: each field's lines top to bottom (PAL from 23 / 336, NTSC from 21 / 283).
     # PAL: row 2k = line 23 + k, row 2k + 1 = line 336 + k. NTSC (our 480 rows = lines 22..261 /

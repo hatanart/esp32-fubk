@@ -478,10 +478,14 @@ main differences:
   accents), not copied from a real unit. No other PM8503 functions (no clock, no scrolling).
 - **Gratings:** the finest ones (PAL 3.8 and 4.8 MHz) lie near the colour subcarrier and turn
   into colour patterns on composite, as with a real PM5644.
+- **Half lines (since v1.8.1):** the PAL card starts with a right half line on line 23 and ends
+  with a left half line on 623, as the PM5644's control program plays them; the other half is
+  blanked, as the PM5644's pattern board does. Up to v1.8, lines 23 and 623 were black and two
+  half-line records sat on full lines 24 and 336 (on 336 that was a sync-level pulse in the
+  middle of the line in v1.7 and v1.7.1). NTSC is unchanged: its half lines are outside the
+  480 picture lines shown here.
 - **Below black:** the EPROM data is clipped at BT.601 Y = 1 (about 48 mV below black), as a
-  digital video encoder does. The card's own sub-black areas stay. One stored line holds a
-  sync-level dip (the half-line equalising pulse); unclipped, it put a sync pulse into the middle
-  of PAL line 336 in v1.7 and v1.7.1.
+  digital video encoder does. The card's own sub-black areas stay.
 - **Anti-PAL borders (PAL, since v1.8):** the castellations of the left and right border carry
   chroma that flips line by line against the PAL scheme, so a delay-line TV shows them grey.
   The PAL unit stores two variants and swaps them every frame, in step with the V-switch, so

@@ -148,12 +148,23 @@ Default build = 20 MHz standard PAL (`FUBK_20MHZ=1`, the others off):
   720-sample BT.601 grid. `patterns20.pm5644()` resamples it to 20 MHz as FuBK (6.2 MHz sinc,
   1.3 MHz chroma).
 - Line order (since 2026-12-05): taken from the PM5644's own control program. The control EPROMs
-  are 8051 code: per field a timer counts lines from the field interrupt and writes one record
-  per line to the pattern hardware: a black constant, the table's two header records (one
-  flagged for the hardware), then the rest of the table. `pm5644.fields()` returns each field's
-  lines top to bottom in that order. With the field interleave that gives smooth edges, the
-  flagged records fall just outside the picture and the black constants exactly on the half
-  lines (PAL 23 / 623, NTSC 283 / 263).
+  are 8051 code: per field a timer chain counts lines from the field interrupt and writes one
+  record per line to the pattern hardware: black constants, the table's two header records,
+  then the rest of the table. The chain that runs in a field was chosen in the field before,
+  while the table is the current field's. `pm5644.fields()` returns each field's lines top to
+  bottom in that order:
+  - PAL field 1 (23..310): record 0 (right half), 1, 2..287; field 2 (336..623): 0, 2..287,
+    1 (left half). NTSC field 1 (21..263): 0, 2..242, 1 (left half); field 2 (283..525):
+    0 (right half), 1, 2..242.
+  - The flagged header records are half lines (content in one half only) and fall on the
+    standard's half lines (PAL 23 / 623, NTSC 263 / 283). Their other half holds a mid-line
+    sync-level pulse; the pattern board blanks it, and so does `fields()` (`UNITS[..]['half']`,
+    as pico5644).
+  - Up to v1.8 the header records were swapped between the fields (the one-field delay of the
+    timer chain was missed; found in pico5644, 2026-12-22): PAL lines 23 and 623 were black,
+    24 and 336 got the half-line records. On 336 that was a sync-level pulse in the middle of
+    the line (v1.7-v1.7.1; clipped in v1.7.2). v1.8.1 changes PAL lines 23, 24, 336 and 623;
+    NTSC's changed lines (21, 263, 283, 284) are outside our 480 rows, so NTSC is unchanged.
   - PAL: row 2k = line 23 + k, row 2k + 1 = line 336 + k. The card is centred: grid rows
     14..561 of 576, centre cross rows 287-288. Up to v1.6 it sat 3 rows (1.5 lines) higher.
   - NTSC (our 480 rows = lines 22..261 / 285..524): grid rows 19..462, centre cross rows
