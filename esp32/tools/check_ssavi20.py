@@ -2,7 +2,7 @@
 """Check the SSAVI-style scrambling demo (build option FUBK_SSAVI) in the 20 MS/s output.
 
 usage: check_ssavi20.py pal|ntsc <with .u8> <without .u8> <first frame> <option 1|2> [pattern]
-(PAL pattern 1, PM5644: never inverted, see fubk_synth20.c)
+(PAL pattern 1, PM5644: never inverted and its flag lines stay off, see fubk_synth20.c)
 
 Per field the mode (vbi20.c vbi20_ssavi_mode) says: bit 0 = active video inverted (sample ->
 k2 - sample, PAL k2 = 267, NTSC 271), bit 1 = sync raised to blanking on picture lines. Checks:
@@ -62,7 +62,7 @@ def main():
         for l in range(1, on.shape[1] + 1):
             x, y = on[i, l - 1], off[i, l - 1]
             m = mode(fld(i, l), opt)
-            if noinv and l in pic:
+            if noinv and (l in pic or l in flags):
                 m &= 2
             where = f'{kind[:-1]} {i} line {l}'
             if l in pic:

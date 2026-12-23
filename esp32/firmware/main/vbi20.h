@@ -52,5 +52,7 @@ uint32_t vbi20_mv_amp(uint32_t kind, uint32_t fields, uint32_t mode);
 uint32_t vbi20_ssavi_mode(uint32_t f, uint32_t opt);
 // inversion constant k2 (DAC steps) for this standard
 uint32_t vbi20_ssavi_k2(uint32_t kind);
-// like vbi20_line, for the flag line; f as for vbi20_ssavi_mode
-int vbi20_ssavi_line(uint32_t kind, uint32_t line, uint32_t f, uint8_t *out, uint32_t n0, uint32_t n1);
+// like vbi20_line, for the flag line; f as for vbi20_ssavi_mode; can_invert = 0: the pattern is
+// never inverted (PAL PM5644), so the flag stays off
+int vbi20_ssavi_line(uint32_t kind, uint32_t line, uint32_t f, int can_invert, uint8_t *out, uint32_t n0,
+                     uint32_t n1);

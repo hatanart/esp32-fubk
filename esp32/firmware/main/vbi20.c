@@ -252,14 +252,15 @@ VBI_HOT uint32_t vbi20_ssavi_k2(uint32_t kind)
     return kind == VBI20_CC ? 271u : 267u;
 }
 
-VBI_HOT int vbi20_ssavi_line(uint32_t kind, uint32_t line, uint32_t f, uint8_t *out, uint32_t n0, uint32_t n1)
+VBI_HOT int vbi20_ssavi_line(uint32_t kind, uint32_t line, uint32_t f, int can_invert, uint8_t *out, uint32_t n0,
+                             uint32_t n1)
 {
     uint32_t l1 = kind == VBI20_CC ? VBI20_SSAVI_FLAG_NTSC : VBI20_SSAVI_FLAG_PAL;
     uint32_t l2 = l1 + (kind == VBI20_CC ? 263u : 313u);
     if ((line != l1 && line != l2) || n0 > SSAVI_X0 || n1 < SSAVI_X1)
         return 0;
     memset(out + n0, BLANK, n1 - n0);
-    if (vbi20_ssavi_mode(f, FUBK_SSAVI) & 1) {
+    if (can_invert && (vbi20_ssavi_mode(f, FUBK_SSAVI) & 1)) {
         mv_step(out, SSAVI_X0, BLANK, BLANK + SSAVI_FLAG);
         memset(out + SSAVI_X0 + 3, BLANK + SSAVI_FLAG, SSAVI_X1 - SSAVI_X0 - 5);
         mv_step(out, SSAVI_X1, BLANK + SSAVI_FLAG, BLANK);

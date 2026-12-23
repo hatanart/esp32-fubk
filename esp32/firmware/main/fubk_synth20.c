@@ -421,6 +421,12 @@ static FUBK_HOT void ssavi_invert(fubk_sample_t *buf, uint32_t off, uint32_t n, 
 
 // SSAVI-style demo (vbi20.h) on a picture line, after it is drawn: sync raised to blanking (the
 // template's sync dip taken out of the samples, so the burst stays), active video inverted.
+// PAL PM5644: no inversion (with it, core 0 runs late: measured 2026-12-14); its flag lines say so
+static inline int ssavi_can_invert(const fubk20_std_t *s)
+{
+    return strcmp(s->name, "PAL PM5644") != 0;
+}
+
 static FUBK_HOT void ssavi_line(const fubk20_state_t *st, fubk_sample_t *buf, uint32_t off,
                                 const uint8_t *t)
 {
@@ -432,8 +438,7 @@ static FUBK_HOT void ssavi_line(const fubk20_state_t *st, fubk_sample_t *buf, ui
             if (t[n] < BLANK)
                 PUT(off + n, GET(off + n) + BLANK - t[n]);
     }
-    // PAL PM5644: no inversion (with it, core 0 runs late: measured 2026-12-14)
-    if ((m & 1) && strcmp(s->name, "PAL PM5644") != 0) {
+    if ((m & 1) && ssavi_can_invert(s)) {
         const uint32_t k2 = vbi20_ssavi_k2(s->vbi), mid = s->spl / 2 + 16 + 8;   // 0H + half a line + 0.4 us
         uint32_t n1 = s->a0 + B * s->nb;
         if (t[mid] < BLANK) {
@@ -517,7 +522,7 @@ FUBK_HOT void fubk20_line(fubk20_state_t *st, fubk_sample_t *buf, uint32_t off)
         if (st->vbi_on && s->vbi && (vbi20_line(s->vbi, vl, st->fields, st->vbi_buf, a0, n_end)
 #ifdef FUBK_SSAVI
                 || vbi20_ssavi_line(s->vbi, vl, st->fields + (s->lines > 400 && l > s->lines / 2u + 1u),
-                                    st->vbi_buf, a0, n_end)
+                                    ssavi_can_invert(s), st->vbi_buf, a0, n_end)
 #endif
 #ifdef FUBK_MACROVISION
                 || vbi20_mv_line(s->vbi, vl, st->fields, st->vbi_buf, a0, n_end)
